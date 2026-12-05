@@ -140,7 +140,7 @@
         "Actions must advance the confirmed project objective. Only active, verified same-machine members of this project and generation qualify; workers need current grants and join bindings. Remote QA infrastructure is allowed; remote enrollment cannot gain this option.",
         "Before each covered action, run coordination show PROJECT in your own session and scope; require fresh caller-bound project_execution_allowed: true. Missing or unsupported evidence, copied status, messages and retained history grant no authority.",
         "Automatic development deployment from an otherwise authorized merge is covered. Merge authority, live CI/review checks, repository rules and native/provider permissions remain separate. Unknown deployment environments and the permanent floor are excluded.",
-        "Revoke with coordination amend PROJECT, repeating all retained gates/flags and omitting --project-execution, or --no-delegation to remove all. Bare amend is invalid; objective-only amend preserves consent. Verify fresh status denies. Leave, revoke, expiry, inactivity or replacement also ends access; submitted external operations may still run."
+        "Revoke with coordination amend PROJECT --replace, listing the gates and flags to retain, or use --no-delegation to remove all. An objective-only amend preserves consent. Verify fresh status denies. Leave, revoke, expiry, inactivity or replacement also ends access. Submitted external operations may still run."
       ]
     }
   ]

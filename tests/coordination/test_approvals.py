@@ -415,6 +415,7 @@ def test_amend_narrowing_hides_stored_approval(tmp_path: Path) -> None:
         "coordination",
         "amend",
         "demo",
+        "--replace",
         "--delegate",
         "commit:develop",
         "--delegate",

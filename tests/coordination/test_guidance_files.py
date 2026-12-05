@@ -179,7 +179,9 @@ def test_command_results_carry_guidance_without_recovery(
     full = [CORE, COORDINATOR, GATES, AUTO_MERGE, OWNER_DECISIONS]
     assert files_of(cast("str", project.coordinated["guidance"])) == full
     assert files_of(cast("str", project.joined["guidance"])) == [CORE, WORKER, *full[2:]]
-    amended = project.owner("coordination", "amend", "demo", "--delegate", "commit:main")
+    amended = project.owner(
+        "coordination", "amend", "demo", "--replace", "--delegate", "commit:main"
+    )
     assert files_of(cast("str", amended["guidance"])) == [CORE, COORDINATOR, GATES]
     replaced = replace(project, "codex:owner")
     # A replacement starts a new generation without the previous delegation.

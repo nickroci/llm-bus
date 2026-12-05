@@ -242,6 +242,9 @@ def _amend_parser(add_action: Callable[..., argparse.ArgumentParser]) -> None:
     change = amend.add_mutually_exclusive_group()
     change.add_argument("--delegate", action="append", metavar="GATE:BRANCH")
     change.add_argument("--no-delegation", action="store_true")
+    amend.add_argument(
+        "--replace", action="store_true", help="Replace all delegation gates and flags"
+    )
     amend.add_argument("--auto-merge", action="store_true")
     amend.add_argument("--owner-decisions", action="store_true")
     _optional_delegation_flags(amend)
@@ -1072,28 +1075,54 @@ def _require_coordinator(
         raise BusError(message)
 
 
+def _update_delegation(
+    specs: list[str], flags: Flags, previous: delegation.Delegation | None
+) -> delegation.Delegation:
+    if previous is None:
+        return delegation.Delegation.from_specs(specs, **flags)
+    changed_gates = {spec.partition(":")[0] for spec in specs}
+    retained = [
+        f"{gate}:{branch}"
+        for gate, branches in previous.gates
+        if gate not in changed_gates
+        for branch in branches
+    ]
+    minutes = flags["decision_default_minutes"]
+    return delegation.Delegation.from_specs(
+        specs + retained,
+        auto_merge=flags["auto_merge"] or previous.auto_merge,
+        owner_decisions=flags["owner_decisions"] or previous.owner_decisions,
+        project_execution=flags["project_execution"] or previous.project_execution,
+        decision_default_minutes=previous.decision_default_minutes if minutes is None else minutes,
+    )
+
+
 def _amend(
     db: Connection, record: dict[str, object], args: dict[str, object], address: str
 ) -> None:
-    """Append an objective amendment and/or replace or remove the delegation (applies at once)."""
+    """Append an objective amendment and/or change delegation (applies at once)."""
     specs = cast("list[str]", args.get("delegate") or [])
     flags = _flags(args)
+    replace = args.get("replace")
     objective = args.get("objective")
     if "/" in str(record["coordinator"]):
         # No local session is the remote coordinator, so this carries the receiver owner's own
         # authority over gate delegation. Every other record stays on the coordinator machine.
         if _flagged(flags) or objective is not None:
             raise BusError(
-                "Remote-coordinated project: amend accepts only --delegate or --no-delegation"
+                "Remote-coordinated project: amend accepts only --delegate, "
+                "--replace or --no-delegation"
             )
     elif not _owner_coordinator(db, record, address):
         raise BusError("Only the enrolled coordinator may amend delegation")
     if args.get("no_delegation"):
-        if _flagged(flags):
+        if replace or _flagged(flags):
             raise BusError("--no-delegation takes no delegation flags")
         change, wanted = True, None
-    elif specs or _flagged(flags):
-        change, wanted = True, delegation.Delegation.from_specs(specs, **flags)
+    elif specs or _flagged(flags) or replace:
+        previous = None if replace else delegation.project_delegation(db, record)
+        change = True
+        wanted = _update_delegation(specs, flags, previous)
     elif objective is None:
         raise BusError("amend needs --objective or a delegation change")
     else:

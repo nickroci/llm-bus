@@ -165,7 +165,7 @@ def test_decision_rechecks_authority_after_issuance(project: Project, mutation: 
     elif mutation == "objective":
         command(project, "amend", "--objective", "Expanded objective")
     elif mutation == "permission":
-        command(project, "amend", "--delegate", "merge:develop")
+        command(project, "amend", "--replace", "--delegate", "merge:develop")
     elif mutation == "worker":
         project.store.end_session("claude", "worker")
     else:
@@ -524,7 +524,7 @@ def test_interrupted_merge_stays_unknown_and_cannot_replay(
 def test_reviewed_green_pr_completes_without_merge_and_rechecks_provider(
     project: Project, github: dict[str, object]
 ) -> None:
-    command(project, "amend", "--owner-decisions")
+    command(project, "amend", "--replace", "--owner-decisions")
     decisions.record_turn(project.store, OWNER)
     run_id = str(
         command(

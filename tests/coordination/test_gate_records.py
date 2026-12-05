@@ -240,6 +240,7 @@ def test_accept_after_delegation_drops_auto_merge(tmp_path: Path) -> None:
         "coordination",
         "amend",
         "demo",
+        "--replace",
         "--delegate",
         "merge:develop",
         "--delegate",
@@ -436,16 +437,24 @@ def test_amend_adding_auto_merge_needs_a_rejoin(tmp_path: Path) -> None:
     assert rejoined.auto_merge is True
 
 
-def test_amend_without_flag_removes_it_and_flag_alone_is_rejected(tmp_path: Path) -> None:
+def test_replace_removes_omitted_flag_and_validates_resulting_gates(tmp_path: Path) -> None:
     project = Project(tmp_path, *AUTO)
-    shown = project.owner("coordination", "amend", "demo", "--delegate", "merge:develop")
+    shown = project.owner(
+        "coordination", "amend", "demo", "--replace", "--delegate", "merge:develop"
+    )
     assert "auto_merge" not in cast("dict[str, object]", shown["delegation"])
     with pytest.raises(BusError, match="auto-merge needs a merge or merge-admin gate"):
         project.owner(
-            "coordination", "amend", "demo", "--delegate", "commit:develop", "--auto-merge"
+            "coordination",
+            "amend",
+            "demo",
+            "--replace",
+            "--delegate",
+            "commit:develop",
+            "--auto-merge",
         )
     with pytest.raises(BusError, match="auto-merge needs a merge or merge-admin gate"):
-        project.owner("coordination", "amend", "demo", "--auto-merge")
+        project.owner("coordination", "amend", "demo", "--replace", "--auto-merge")
     with pytest.raises(BusError, match="--no-delegation takes no delegation flags"):
         project.owner("coordination", "amend", "demo", "--no-delegation", "--auto-merge")
     with pytest.raises(BusError, match="amend needs"):

@@ -197,7 +197,7 @@ def test_terminal_confirmation_rechecks_changes_without_holding_write_lock(
         elif change == "wake":
             decisions.record_turn(project.store, OWNER, owner_started=False)
         else:
-            command(project, "amend", "--delegate", "push:develop")
+            command(project, "amend", "--replace", "--delegate", "push:develop")
         return "yes"
 
     with pytest.raises(BusError):
@@ -308,7 +308,7 @@ def test_current_state_invalidates_cached_run_authority(project: Project, change
     elif change == "revoke":
         command(project, "revoke")
     elif change == "permissions":
-        command(project, "amend", "--delegate", "push:develop")
+        command(project, "amend", "--replace", "--delegate", "push:develop")
         command(project, "amend", *DELEGATION)
     elif change == "ended":
         project.store.end_session("codex", "owner")

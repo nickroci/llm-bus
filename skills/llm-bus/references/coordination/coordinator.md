@@ -260,29 +260,37 @@ See `recovery.md` for delayed timers and manual wake recovery.
 
 ## Amending delegation
 
-Only the enrolled coordinator changes delegation, replacing the whole set:
+Only the enrolled coordinator changes delegation. This example sets merge
+delegation and all four flags. Use `--replace` when removing an individual gate
+or flag, and supply every gate and flag you want to retain.
 
 ```sh
-llm-bus --format agent coordination amend PROJECT --delegate commit:main --delegate push:main
-llm-bus --format agent coordination amend PROJECT --delegate merge:main --auto-merge
-llm-bus --format agent coordination amend PROJECT --no-delegation
+llm-bus --format agent coordination amend PROJECT --replace \
+  --delegate merge:develop --auto-merge --owner-decisions \
+  --decision-defaults 5 --project-execution
 ```
 
-State every flag again: an omitted `--auto-merge`, `--owner-decisions`,
-`--decision-defaults` or `--project-execution` is removed. `--owner-decisions` alone stores a delegation
-without gates; `--decision-defaults MINUTES` (1 to 1440) needs
-`--owner-decisions`.
+List every branch you want to keep for each gate you name. Omitted gates and
+flags keep their current values on a default amend. This adds staging to an
+existing develop merge and merge-admin setup.
 
-Narrowing takes effect at once: worker bindings drop items the project no
-longer delegates. Widening reaches a worker only through that worker's fresh
-direct owner join; the result lists `rejoin_required` addresses and recovery
-notices tell such workers their binding is narrower. Amend never contacts a
-worker.
+```sh
+llm-bus --format agent coordination amend PROJECT \
+  --delegate merge:develop --delegate merge:staging \
+  --delegate merge-admin:develop --delegate merge-admin:staging
+```
 
-To revoke only project execution consent, repeat every other gate and flag you
-want to retain and omit `--project-execution`. For a project that retains commit
-and push only, use the first amend command above. If no delegation should remain,
-use `coordination amend PROJECT --no-delegation`; bare `amend PROJECT` is invalid.
+`--decision-defaults MINUTES` (1 to 1440) requires `--owner-decisions` in the
+resulting delegation.
+
+Narrowing takes effect at once. Worker bindings drop items the project no
+longer delegates. Restoring a removed item leaves those bindings narrowed.
+Widening requires a fresh direct owner join for each affected worker. The
+result lists those addresses in `rejoin_required`.
+
+To revoke project execution consent, use `--replace` with every other gate and
+flag you want to retain. To remove all delegation, use
+`coordination amend PROJECT --no-delegation`.
 Run fresh `coordination show PROJECT` in the caller's own session and require
 `project_execution_allowed: false`. Workers must check their own fresh status
 before another covered action. Revocation cannot recall submitted external jobs.
