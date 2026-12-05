@@ -562,16 +562,16 @@ Before acting, the worker checks live evidence itself: the current branch and he
 
 ### Change the delegation later
 
-Only the enrolled coordinator changes the delegation, and an amend replaces the whole set:
+Only the enrolled coordinator changes the delegation. A default amend replaces the branch lists for the named gates and preserves omitted gates and flags.
 
 ```sh
-llm-bus --format agent coordination amend orders-export --delegate commit:main --delegate push:main
+llm-bus --format agent coordination amend orders-export --replace --delegate commit:main --delegate push:main
 llm-bus --format agent coordination amend orders-export --no-delegation
 ```
 
-Repeat every flag you want to keep: an amend without `--auto-merge`, `--owner-decisions`, `--decision-defaults` or `--project-execution` removes it. Narrowing applies at once and trims worker bindings. Widening reaches a worker only when you join it again; the result's `rejoin_required` field lists those workers. A resume with `coordinate … --delegate` may only repeat the stored delegation.
+With `--replace`, repeat every gate and flag you want to keep. Narrowing applies at once and trims worker bindings. Widening reaches a worker only when you join it again. The result's `rejoin_required` field lists those workers. A resume with `coordinate … --delegate` may only repeat the stored delegation.
 
-To revoke only project execution consent, repeat every other gate and flag you want to retain and omit `--project-execution`. The first command above retains commit and push only. Use `coordination amend orders-export --no-delegation` if nothing should remain; bare `amend orders-export` is invalid. An objective-only amendment preserves consent. Check fresh caller-bound `coordination show orders-export` returns `project_execution_allowed: false` before another covered action. Leave, revoke, inactivity, expiry and replacement also end access. Already submitted external operations may still run. Before downgrading, revoke using upgraded code and verify denial while preserving history.
+To revoke only project execution consent, use `--replace` with every other gate and flag you want to retain. The first command above retains commit and push only. Use `coordination amend orders-export --no-delegation` to remove all delegation. An objective-only amendment preserves consent. Check that a fresh caller-bound `coordination show orders-export` returns `project_execution_allowed: false` before another covered action. Leave, revoke, inactivity, expiry and replacement also end access. Already submitted external operations may still run. Before downgrading, revoke using upgraded code and verify denial while preserving history.
 
 After `replace`, the new generation starts with no delegation and no bindings, so the new coordinator runs `amend --delegate …` and every worker joins again.
 

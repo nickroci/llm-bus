@@ -97,7 +97,7 @@ Automatic development deployment from an authorized merge is covered; an
 unidentified deployment environment is not.
 
 To revoke, the enrolled coordinator repeats the other gates and flags with
-`coordination amend PROJECT`, omitting `--project-execution`, or uses
+`coordination amend PROJECT --replace`, omitting `--project-execution`, or uses
 `coordination amend PROJECT --no-delegation` to remove all delegation. A bare
 amend is invalid, and an objective-only amend does not revoke. Check fresh
 caller-bound status denies before another action. Leave, revoke, expiry,

@@ -60,7 +60,8 @@ auto-merge (`gate_not_delegated`); a changed claim or revoked grant is refused
 as `Direction denied: REASON`. Nothing changes on failure. `gate-reject` also
 withdraws an approval already sent. `coordination show` lists the current
 generation's `gate_records` with their evidence and checks. Dropping
-auto-merge (an amend without `--auto-merge` or a narrowed rejoin) only blocks
+auto-merge (an amend with `--replace` that drops `--auto-merge`, removing all
+delegation, or a narrowed rejoin) only blocks
 new acceptances: it does not withdraw an already accepted record-bound
 approval, which stays valid until it expires or is rejected. Run `gate-reject`
 to withdraw it.

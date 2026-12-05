@@ -115,7 +115,14 @@ def test_amend_narrower_is_immediate_and_wider_needs_rejoin(tmp_path: Path) -> N
     mailbox = start(tmp_path, *TWO_GATES)
     join(mailbox, tmp_path)
     narrower = invoke(
-        mailbox, tmp_path, "coordination", "amend", "demo", "--delegate", "commit:develop"
+        mailbox,
+        tmp_path,
+        "coordination",
+        "amend",
+        "demo",
+        "--replace",
+        "--delegate",
+        "commit:develop",
     )
     assert narrower["rejoin_required"] == []
     project, effective, _rejoin = state(mailbox)
@@ -149,7 +156,16 @@ def test_amend_narrower_is_immediate_and_wider_needs_rejoin(tmp_path: Path) -> N
 def test_dropped_items_do_not_return_without_rejoin(tmp_path: Path) -> None:
     mailbox = start(tmp_path, *TWO_GATES)
     join(mailbox, tmp_path)
-    invoke(mailbox, tmp_path, "coordination", "amend", "demo", "--delegate", "commit:develop")
+    invoke(
+        mailbox,
+        tmp_path,
+        "coordination",
+        "amend",
+        "demo",
+        "--replace",
+        "--delegate",
+        "commit:develop",
+    )
     invoke(mailbox, tmp_path, "coordination", "amend", "demo", *TWO_GATES)
     _project, effective, rejoin = state(mailbox)
     assert effective == Delegation.from_specs(["commit:develop"])
@@ -339,7 +355,7 @@ def test_project_execution_revoke_preserves_gates_and_reenable_requires_rejoin(
     effective = state(mailbox)[1]
     assert effective is not None
     assert effective.project_execution
-    invoke(mailbox, tmp_path, "coordination", "amend", "demo", *TWO_GATES)
+    invoke(mailbox, tmp_path, "coordination", "amend", "demo", "--replace", *TWO_GATES)
     project, effective, _ = state(mailbox)
     assert project == effective == Delegation.from_specs(["commit:develop", "push:develop"])
     invoke(mailbox, tmp_path, "coordination", "amend", "demo", *TWO_GATES, "--project-execution")

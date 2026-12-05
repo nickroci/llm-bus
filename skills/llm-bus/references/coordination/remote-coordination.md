@@ -66,5 +66,6 @@ side allows it; no side can grant another's permission:
 After a receiver-local `replace`, the receiver owner runs
 `coordination amend PROJECT --delegate GATE:BRANCH` (or `--no-delegation`;
 narrowing applies at once), then each worker owner rejoins. On a
-remote-coordinated project `amend` accepts only those two options; the
-coordinator owner re-declares its own delegation with `amend` on its machine.
+remote-coordinated project `amend` also accepts `--replace` to set the full gate
+list. The coordinator owner re-declares its own delegation with `amend` on its
+machine.

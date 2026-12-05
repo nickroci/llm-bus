@@ -366,9 +366,7 @@ def ask(  # noqa: PLR0913 - explicit decision fields
         ),
     )
     if answer is not None:
-        _settle(
-            db, record, caller, decision_id, decision_class=decision_class, text=answer, now=now
-        )
+        _settle(db, record, caller, decision_id, text=answer, now=now)
     created: dict[str, object] = {
         "decision_id": decision_id,
         "status": ANSWERED if answer else PENDING,
@@ -397,14 +395,20 @@ def _settle(  # noqa: PLR0913 - explicit stored fields
     caller: str,
     decision_id: str,
     *,
-    decision_class: str,
     text: str,
     now: datetime,
 ) -> None:
     """Store the owner's answer; an ``objective`` answer also becomes an amendment."""
     # pylint: disable=too-many-arguments
+    row = _current(db, record, decision_id, ANSWERED)
+    if row["status"] != PENDING:
+        raise BusError(NOT_PENDING)
+    if (worker := row["worker"]) is not None:
+        reason = _reason(db, record, {**row, "status": ANSWERED}, str(worker), now)
+        if reason is not None:
+            raise BusError(f"Decision answer denied for {worker}: {reason}")
     _resolve(db, decision_id, text, caller, now)
-    if decision_class == OBJECTIVE:
+    if row["class"] == OBJECTIVE:
         amendments.append(db, record, text, caller, decision_id=decision_id)
 
 
@@ -421,10 +425,7 @@ def answer(  # noqa: PLR0913, PLR0917 - plan signature: positional record fields
     _require_coordinator(db, record, caller)
     _require_owner_turn(db, caller)
     text = _text(answer, "answer")
-    row = _current(db, record, decision_id, ANSWERED)
-    if row["status"] != PENDING:
-        raise BusError(NOT_PENDING)
-    _settle(db, record, caller, decision_id, decision_class=str(row["class"]), text=text, now=now)
+    _settle(db, record, caller, decision_id, text=text, now=now)
     return {"decision_id": decision_id, "status": ANSWERED}, []
 
 

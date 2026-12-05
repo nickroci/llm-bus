@@ -385,7 +385,7 @@ def test_nothing_defaults_after_amend_replace_or_revoke(
 ) -> None:
     decision_id = ask(project)
     if change == "amend-off":
-        run(project, "amend", *DELEGATION, "--owner-decisions")
+        run(project, "amend", "--replace", *DELEGATION, "--owner-decisions")
     elif change == "replace":
         run(project, "replace", "--generation", str(uuid4()), "--coordinator", OWNER)
     else:
@@ -410,7 +410,7 @@ def test_nothing_defaults_after_amend_replace_or_revoke(
 
 def test_readding_defaults_never_revives_an_old_row(project: Project) -> None:
     decision_id = ask(project)
-    run(project, "amend", *DELEGATION, "--owner-decisions")
+    run(project, "amend", "--replace", *DELEGATION, "--owner-decisions")
     expire(project, decision_id)
     run(project, "amend", *DELEGATION, *OWNER_FLAGS)
     assert row(project, decision_id)["status"] == "pending"
@@ -453,7 +453,7 @@ def test_default_minutes_outside_range_are_refused(project: Project, minutes: st
 
 def test_default_minutes_need_owner_decisions(project: Project) -> None:
     with pytest.raises(BusError, match="decision-defaults needs owner-decisions"):
-        run(project, "amend", *DELEGATION, "--decision-defaults", "30")
+        run(project, "amend", "--replace", *DELEGATION, "--decision-defaults", "30")
 
 
 def test_delegation_flag_round_trip_and_set_algebra() -> None:

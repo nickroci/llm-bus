@@ -319,6 +319,43 @@ def test_amend_adding_the_flag_needs_a_rejoin(tmp_path: Path) -> None:
     assert show(project, decision_id)["accepted"] is True
 
 
+def test_gate_amend_preserves_flags_and_existing_worker_consent(tmp_path: Path) -> None:
+    project = Project(
+        tmp_path,
+        *DELEGATION,
+        "--auto-merge",
+        FLAG,
+        "--decision-defaults",
+        "5",
+        "--project-execution",
+    )
+    before = run(project, "show")
+    before_bindings = bindings(project)
+    amended = run(project, "amend", "--delegate", "merge:develop", "--delegate", "merge:staging")
+    expected = {**cast("dict[str, object]", before["delegation"])}
+    expected["gates"] = {
+        **cast("dict[str, object]", expected["gates"]),
+        "merge": ["develop", "staging"],
+    }
+    assert amended["delegation"] == expected
+    assert bindings(project) == before_bindings
+    assert amended["rejoin_required"] == [WORKER]
+    decision_id = ask(
+        project, "--class", "scope", "--question", "Q?", "--worker", WORKER, "--answer", ANSWER
+    )["decision_id"]
+    assert show(project, decision_id)["accepted"] is True
+
+
+def test_owner_answer_to_a_worker_without_decision_consent_stays_pending(project: Project) -> None:
+    decision_id = str(
+        ask(project, "--class", "scope", "--question", "Q?", "--worker", WORKER)["decision_id"]
+    )
+    run(project, "amend", "--no-delegation")
+    with pytest.raises(BusError, match="not_delegated"):
+        run(project, "decision-answer", "--decision-id", decision_id, "--answer", ANSWER)
+    assert show(project, decision_id, OWNER)["status"] == "pending"
+
+
 def test_resume_with_a_differing_flag_raises(tmp_path: Path) -> None:
     project = Project(tmp_path, *DELEGATION)
     with pytest.raises(BusError, match="Delegation differs; use coordination amend PROJECT"):
@@ -413,7 +450,7 @@ def test_gate_guidance_is_unchanged_without_the_flag(tmp_path: Path) -> None:
 def test_dropping_gates_keeps_the_binding_with_the_flag(tmp_path: Path) -> None:
     project = Project(tmp_path, "--delegate", "merge:develop", FLAG)
     assert bindings(project) == [["merge:develop", "owner-decisions"]]
-    amended = run(project, "amend", FLAG)
+    amended = run(project, "amend", "--replace", FLAG)
     assert amended["delegation"] == {"version": 1, "gates": {}, "owner_decisions": True}
     assert amended["rejoin_required"] == []
     assert bindings(project) == [["owner-decisions"]]

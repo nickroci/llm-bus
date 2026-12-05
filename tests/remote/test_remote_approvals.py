@@ -436,7 +436,7 @@ def test_receiver_amend_after_replace_restores_and_narrows(tmp_path: Path) -> No
     assert receiver.reason(verified) == "verified"
     assert receiver.admit(verified) is not None
     # Narrowing applies at once, also to an already admitted approval at exposure.
-    receiver.owner("coordination", "amend", "demo", "--delegate", "push:develop")
+    receiver.owner("coordination", "amend", "demo", "--replace", "--delegate", "push:develop")
     assert receiver.reason(receiver.item()) == "gate_not_delegated"
     assert receiver.verdict(local_id)["verified"] is False
 
@@ -450,7 +450,7 @@ def test_receiver_amend_on_remote_project_takes_gates_only(tmp_path: Path) -> No
         ("--objective", "Different goal"),
         ("--delegate", "merge:develop", "--auto-merge"),
     ):
-        with pytest.raises(BusError, match="accepts only --delegate or --no-delegation"):
+        with pytest.raises(BusError, match="accepts only --delegate, --replace or --no-delegation"):
             receiver.owner("coordination", "amend", "demo", *flag)
     with receiver.store.transaction() as db:
         assert db.execute("SELECT count(*) FROM coordination_amendments").fetchone()[0] == 0
@@ -679,7 +679,7 @@ def test_sender_upload_checks_delegation_at_every_attempt(
     sender = Sender(tmp_path)
     sender.approve()
     calls = install_relay(monkeypatch)
-    sender.amend("--delegate", "push:develop")
+    sender.amend("--replace", "--delegate", "push:develop")
     assert batches.sync_outgoing(sender.bridge) == (0, 0)
     assert calls == []
     assert [state for _id, state in sender.queued()] == ["queued_local"]

@@ -394,11 +394,12 @@ operations on its own.
   Clock skew can make an approval sent near the 24-hour limit fail the
   receiver's lifetime check; the coordinator then sends it again.
 - The receiver owner changes delegation later with `coordination amend PROJECT
-  --delegate GATE:BRANCH` or `--no-delegation`, which narrows at once. After a
+  --delegate GATE:BRANCH`. Use `--replace` to supply the full gate list, or
+  `--no-delegation` to remove it. Narrowing applies at once. After a
   receiver-local `replace` (new generation, no delegation and no bindings) run
   `amend --delegate ...` on the receiver, then rejoin each worker; the
   coordinator owner re-declares its own side with `amend` on its machine. On a
-  remote-coordinated project `amend` takes only those two options. Worker
+  remote-coordinated project `amend` accepts only these delegation options. Worker
   sessions never run `setup`, `replace` or `amend`. On the receiver, the bus
   refuses `setup`, `replace`, `amend`, `grant`, `revoke` and `target` to any
   session that is or was a worker of the project's current generation. A

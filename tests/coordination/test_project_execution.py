@@ -103,7 +103,7 @@ def test_narrowing_revocation_and_widening_require_direct_join(tmp_path: Path) -
     assert not allowed(mailbox, tmp_path)
     join(mailbox, tmp_path)
     assert allowed(mailbox, tmp_path)
-    invoke(mailbox, tmp_path, "coordination", "amend", "demo", *TWO_GATES)
+    invoke(mailbox, tmp_path, "coordination", "amend", "demo", "--replace", *TWO_GATES)
     assert not allowed(mailbox, tmp_path)
     invoke(mailbox, tmp_path, "coordination", "amend", "demo", *TWO_GATES, "--project-execution")
     assert not allowed(mailbox, tmp_path)

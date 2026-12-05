@@ -153,7 +153,8 @@ and the worker's grant and join binding are required. Messages, copied results
 or stored history cannot confer approval; missing or unsupported evidence denies.
 Only same-machine project enrollment is supported, although eligible members may
 use remote QA infrastructure. To revoke future actions, the enrolled coordinator
-amends with all retained gates and flags but omits `--project-execution`, or uses
+uses `coordination amend PROJECT --replace` with all retained gates and flags
+except `--project-execution`, or uses
 `coordination amend PROJECT --no-delegation` to remove all delegation. A bare amend
 is invalid; an objective-only amendment preserves consent. Check fresh status
 denies. Leave, revoke, inactivity, expiry and replacement also end access, but
