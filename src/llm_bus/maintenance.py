@@ -873,32 +873,83 @@ def restore_sources(
     return state
 
 
-def mailbox_evidence(names: Sequence[str]) -> list[dict[str, object]]:
+def _linux_mailbox_inspection(path: Path, info: os.stat_result) -> None:
+    """Probe the inode from an isolated process so lease-break signals stay there."""
+    probe = """
+import errno
+import fcntl
+import os
+import signal
+import sys
+
+signal.signal(signal.SIGIO, signal.SIG_IGN)
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        identity = os.fstat(fd)
+        if (identity.st_dev, identity.st_ino) != tuple(map(int, sys.argv[2:])):
+            sys.exit(2)
+        fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+        if fcntl.fcntl(fd, fcntl.F_GETLEASE) != fcntl.F_WRLCK:
+            sys.exit(1)
+    finally:
+        os.close(fd)
+except OSError as error:
+    if error.errno == errno.EAGAIN:
+        sys.exit(1)
+    sys.exit(2)
+"""
+    result = subprocess.run(  # noqa: S603 - isolated interpreter and fixed probe
+        [sys.executable, "-I", "-S", "-c", probe, str(path), str(info.st_dev), str(info.st_ino)],
+        capture_output=True,
+        check=False,
+        timeout=15,
+    )
+    if result.returncode == 1 and not result.stderr:
+        raise MaintenanceError(
+            f"Unexplained mailbox accessor or conflicting file lease: {path}; "
+            "stop caller and restart source"
+        )
+    if result.returncode or result.stderr or result.stdout:
+        raise MaintenanceError(f"Incomplete Linux mailbox inspection (file lease): {path}")
+
+
+def _macos_mailbox_inspection(path: Path) -> None:
     executable = next(
         (str(path) for path in (Path("/usr/sbin/lsof"), Path("/usr/bin/lsof")) if path.is_file()),
         shutil.which("lsof"),
     )
-    if executable is None or sys.platform not in {"darwin", "linux"}:
-        raise MaintenanceError("Complete mailbox handle inspection requires lsof on macOS/Linux")
+    if executable is None:
+        raise MaintenanceError("Complete macOS mailbox handle inspection requires lsof")
+    output = _inspect([executable, "-nP", "-F", "p", "--", str(path)], missing_ok=True)
+    if output.strip():
+        raise MaintenanceError(
+            f"Unexplained mailbox accessor: {path} ({output.strip()}); "
+            "stop caller and restart source"
+        )
+
+
+def mailbox_evidence(names: Sequence[str]) -> list[dict[str, object]]:
+    if sys.platform not in {"darwin", "linux"}:
+        raise MaintenanceError("Complete mailbox handle inspection requires macOS or Linux")
     evidence: list[dict[str, object]] = []
     for name in names:
         for suffix in ("", "-wal", "-shm", "-journal"):
             path = Path(name + suffix)
-            if path.is_symlink():
-                raise MaintenanceError(f"Symlinked mailbox companion: {path}")
-            if not path.exists():
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
                 evidence.append({"path": str(path), "absent": True})
                 continue
-            info = path.stat()
+            if stat.S_ISLNK(info.st_mode):
+                raise MaintenanceError(f"Symlinked mailbox companion: {path}")
             if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode):
                 raise MaintenanceError(f"Mailbox is not an owner-controlled regular file: {path}")
-            output = _inspect([executable, "-nP", "-F", "p", "--", str(path)], missing_ok=True)
-            if output.strip():
-                raise MaintenanceError(
-                    f"Unexplained mailbox accessor: {path} ({output.strip()}); "
-                    "stop caller and restart source"
-                )
-            after = path.stat()
+            if sys.platform == "linux":
+                _linux_mailbox_inspection(path, info)
+            else:
+                _macos_mailbox_inspection(path)
+            after = path.lstat()
             identity = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns]
             if identity != [after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns]:
                 raise MaintenanceError(f"Mailbox changed during inspection: {path}")
@@ -1360,16 +1411,20 @@ def bootstrap_main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Bootstrap local llm-bus maintenance", allow_abbrev=False
     )
-    parser.add_argument("action", choices=("begin", "status", "recover"))
+    parser.add_argument("action", choices=("begin", "hold", "status", "recover"))
     parser.add_argument("--receipt", type=Path)
     parser.add_argument("--skills-dir", type=Path)
     parser.add_argument("--alias", type=Path, action="append", default=[])
     parser.add_argument("--host-home", type=Path, action="append", default=[])
+    parser.add_argument("--inventory", type=Path)
     args = cast("dict[str, object]", vars(parser.parse_args(arguments)))
     if args["action"] != "begin" and any(
         args[key] for key in ("receipt", "skills_dir", "alias", "host_home")
     ):
         parser.error("--receipt, --skills-dir, --alias and --host-home apply only to begin")
+    inventory = cast("Path | None", args["inventory"])
+    if (args["action"] == "hold") != (inventory is not None):
+        parser.error("hold requires --inventory. Other actions reject it.")
     runtime = Runtime(Path.home())
     try:
         if args["action"] == "begin":
@@ -1383,11 +1438,13 @@ def bootstrap_main(arguments: Sequence[str] | None = None) -> int:
                 cast("list[Path]", args["alias"]),
                 cast("list[Path]", args["host_home"]),
             )
+        elif args["action"] == "hold":
+            state = hold_begin(runtime, inventory)
         elif args["action"] == "recover":
             state = _bootstrap_recover(runtime)
         else:
             state = runtime.read()
-    except (MaintenanceError, OSError, ValueError, TypeError) as error:
+    except (MaintenanceError, OSError, ValueError, TypeError, subprocess.SubprocessError) as error:
         sys.stderr.write(f"llm-bus maintenance: {error}\n")
         return 1
     sys.stdout.write(json.dumps({key: state[key] for key in ("operation", "phase")}) + "\n")
