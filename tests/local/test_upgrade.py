@@ -131,7 +131,7 @@ def _previous_wheel(home: Path, checkout: Path, previous_schema: int) -> Path:
 def managed_install(
     tmp_path: Path, checkout: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> Managed:
-    # T2 owns native process proof. Real lsof still inspects only this fixture's DB.
+    # T2 owns native process proof. Handle inspection sees only this fixture's DB.
     monkeypatch.setattr(maintenance, "process_inventory", list)
     if sys.platform == "linux" and os.environ.get("LLM_BUS_TEST_HANDLE_FIXTURE") == "1":
         monkeypatch.setattr(maintenance, "mailbox_evidence", _fixture_handles)
@@ -666,6 +666,8 @@ else:
 
     monkeypatch.setenv("TEST_SUPERVISOR_STATE", str(supervisor_state))
     monkeypatch.setattr(maintenance, "subprocess", SimpleNamespace(run=run))
+    # Select the fake supervisor's platform without testing that platform's file handles.
+    monkeypatch.setattr(maintenance, "mailbox_evidence", _fixture_handles)
     monkeypatch.setattr(sys, "platform", "linux" if kind == "systemd-user" else "darwin")
     inventory = managed.home / "inventory.json"
     data = cast("dict[str, object]", json.loads(inventory.read_text()))

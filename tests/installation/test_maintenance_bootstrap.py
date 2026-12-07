@@ -615,6 +615,35 @@ def stop_standins(processes: list[subprocess.Popen[str]]) -> None:
         process.communicate(timeout=10)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux file lease probe")
+def test_linux_mailbox_inspection_detects_access_through_hard_link(tmp_path: Path) -> None:
+    mailbox = tmp_path / "bus.sqlite3"
+    companion = mailbox.with_suffix(".sqlite3-shm")
+    mailbox.touch()
+    companion.write_bytes(b"mapped")
+    alias = tmp_path / "hard link"
+    alias.hardlink_to(companion)
+    with alias.open("rb") as stream:
+        alias.unlink()
+        assert stream.read() == b"mapped"
+        with pytest.raises(
+            maintenance.MaintenanceError, match=r"Unexplained mailbox accessor.*bus\.sqlite3-shm"
+        ):
+            maintenance.mailbox_evidence([str(mailbox)])
+    evidence = maintenance.mailbox_evidence([str(mailbox)])
+    assert any(item["path"] == str(companion) and "identity" in item for item in evidence)
+
+
+def test_accepted_checkout_can_establish_hold_with_explicit_inventory(
+    legacy: Legacy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert legacy.begin().returncode == 0
+    inventory = access_inventory(legacy, [])
+    monkeypatch.setenv("HOME", str(legacy.home))
+    assert maintenance.bootstrap_main(["hold", "--inventory", str(inventory)]) == 0
+    assert maintenance.Runtime(legacy.home).read()["phase"] == "held"
+
+
 def test_hold_stops_legacy_accessors_but_keeps_hosts_open_and_detects_raw_writer(
     legacy: Legacy,
 ) -> None:

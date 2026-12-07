@@ -267,13 +267,21 @@ raw clients/restarts are controlled. Close or restart individual hosts that
 cannot meet that condition, or that need to load/trust changed hooks. Rewriting
 settings does not prove a running host reloaded them.
 
-macOS generation checks used uv 0.13.3/Python 3.12.8; Linux generation checks used
-uv 0.13.6/Python 3.12.3 with test-only handle fixtures. Native Linux `lsof -nP -F p
--- PATH` on the tested container hosts warned that output might be incomplete
-(namespace, tracefs, overlay or FUSE mounts). Production rejects such warnings;
-those hosts have no proven native stopped-access barrier. Do not suppress
-warnings, substitute `lsof -t`, or treat fixture passes as production clearance.
-The repository's uv 0.13.1 quality-tool pin is separate from these layout checks.
+On Linux the controller briefly requests an exclusive kernel file lease for each
+existing mailbox file. The lease checks the file's inode, including opens through
+another path or mount namespace and mappings that remain after a descriptor
+closes. This runs as the mailbox owner and requires a local filesystem that
+supports leases. A conflicting opener, unsupported filesystem, or failed check
+keeps the hold from completing. macOS uses `lsof`.
+
+If your installed Linux launcher still runs the old `lsof` check, establish the
+hold from the clean accepted checkout using its Python 3.12 maintenance script
+and your complete owner inventory. Then run the usual upgrade and resume commands.
+
+```sh
+/absolute/path/to/python3.12 tools/maintenance_upgrade.py hold \
+  --inventory /absolute/private/access.json
+```
 
 During hold, ordinary commands print exactly:
 
