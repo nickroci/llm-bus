@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -14,6 +16,7 @@ from llm_bus.hosts.processes import HostProcess
 from llm_bus.hosts.restore import restore_bus_settings
 from llm_bus.hosts.settings import configure_hosts, snapshot_host_settings
 from llm_bus.mailbox.models import SenderContext
+from llm_bus.mailbox.schema import SCHEMA_VERSION
 from llm_bus.mailbox.store import Store
 from llm_bus.wake.adapters import AgyEndpoint
 from llm_bus.wake.dispatch import dispatch_pending
@@ -215,6 +218,26 @@ def test_agy_endpoint_cleared_by_new_host_process_or_session_end(
     assert main(["--format", "json", "whoami"]) == 0
     assert store.agy_endpoint(ADDRESS) is not None
     _agy_hook(monkeypatch, "SessionEnd", project)
+    assert store.agy_endpoint(ADDRESS) is None
+
+
+def test_agy_endpoint_needs_no_schema_change_and_ignores_malformed_rows(tmp_path: Path) -> None:
+    # Upgrades and rollbacks between releases need no mailbox migration.
+    store = Store(tmp_path / "bus.sqlite3")
+    store.register("agy", CONVERSATION, str(tmp_path), agy_endpoint=AgyEndpoint("[::1]:1", TOKEN))
+    assert store.agy_endpoint(ADDRESS) == AgyEndpoint("[::1]:1", TOKEN)
+    with closing(sqlite3.connect(store.path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
+        for stored in ("not json", "[]", '{"address": "[::1]:1"}', '{"address": 1, "token": "t"}'):
+            db.execute(
+                "UPDATE agents SET messaging_socket = ? WHERE address = ?", (stored, ADDRESS)
+            )
+            db.commit()
+            assert store.agy_endpoint(ADDRESS) is None
+    # A release without Antigravity wake re-registering clears it; the wake then degrades.
+    with closing(sqlite3.connect(store.path)) as db:
+        db.execute("UPDATE agents SET messaging_socket = NULL WHERE address = ?", (ADDRESS,))
+        db.commit()
     assert store.agy_endpoint(ADDRESS) is None
 
 

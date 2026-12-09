@@ -40,8 +40,6 @@ def _migrate_agents(db: Connection, resolve_scope: Callable[[str], str]) -> None
         db.execute("ALTER TABLE agents ADD COLUMN ended_at TEXT")
     if "messaging_socket" not in agent_columns:
         db.execute("ALTER TABLE agents ADD COLUMN messaging_socket TEXT")
-    if "messaging_token" not in agent_columns:
-        db.execute("ALTER TABLE agents ADD COLUMN messaging_token TEXT")
     if "scope" not in agent_columns:
         db.execute("ALTER TABLE agents ADD COLUMN scope TEXT")
         projects = cast(

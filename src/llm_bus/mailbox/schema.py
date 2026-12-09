@@ -45,8 +45,7 @@ SCHEMA = """
         scope TEXT NOT NULL,
         last_seen TEXT NOT NULL,
         ended_at TEXT,
-        messaging_socket TEXT,
-        messaging_token TEXT
+        messaging_socket TEXT
     );
     CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY,

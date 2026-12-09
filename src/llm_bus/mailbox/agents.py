@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, cast
 
 from llm_bus.coordination.store import end_session_consents
@@ -60,6 +61,8 @@ def register(  # noqa: PLR0913 - explicit optional registration metadata
 
     Antigravity reports its language server only to its shell tools, not to hooks, so a
     registration without one keeps the recorded endpoint unless the host process changed.
+    It is kept as JSON in `messaging_socket`, so the mailbox schema is unchanged: releases
+    without Antigravity wake never read the column for agy sessions and at most clear it.
     """
     # pylint: disable=too-many-arguments
     scope = routing_scope(project)
@@ -70,14 +73,14 @@ def register(  # noqa: PLR0913 - explicit optional registration metadata
     if kind == "agy":
         if agy_endpoint is not None:
             db.execute(
-                "UPDATE agents SET messaging_socket = ?, messaging_token = ? WHERE address = ?",
-                (agy_endpoint.address, agy_endpoint.token, agent_address),
+                "UPDATE agents SET messaging_socket = ? WHERE address = ?",
+                (json.dumps(agy_endpoint._asdict()), agent_address),
             )
         elif host is not None and (host.pid, host.started) != previous_host:
             _clear_endpoint(db, agent_address)
     else:
         db.execute(
-            "UPDATE agents SET messaging_socket = ?, messaging_token = NULL WHERE address = ?",
+            "UPDATE agents SET messaging_socket = ? WHERE address = ?",
             (messaging_socket if kind == "claude" else None, agent_address),
         )
     if host is not None:
@@ -99,7 +102,7 @@ def _recorded_host(db: sqlite3.Connection, agent_address: str) -> tuple[object, 
 
 def _clear_endpoint(db: sqlite3.Connection, agent_address: str) -> None:
     db.execute(
-        "UPDATE agents SET messaging_socket = NULL, messaging_token = NULL WHERE address = ?",
+        "UPDATE agents SET messaging_socket = NULL WHERE address = ?",
         (agent_address,),
     )
 
@@ -132,16 +135,26 @@ def read_messaging_socket(db: sqlite3.Connection, agent_address: str) -> str | N
 def read_agy_endpoint(db: sqlite3.Connection, agent_address: str) -> AgyEndpoint | None:
     """Read the language server an Antigravity session reported from its own shell."""
     row = cast(
-        "tuple[str | None, str | None] | None",
+        "tuple[str | None] | None",
         db.execute(
-            "SELECT messaging_socket, messaging_token FROM agents "
+            "SELECT messaging_socket FROM agents "
             "WHERE address = ? AND kind = 'agy' AND ended_at IS NULL",
             (agent_address,),
         ).fetchone(),
     )
-    if row is None or not row[0] or not row[1]:
+    if row is None or not row[0]:
         return None
-    return AgyEndpoint(row[0], row[1])
+    try:
+        stored = cast("object", json.loads(row[0]))
+    except ValueError:
+        return None
+    if not isinstance(stored, dict):
+        return None
+    fields = cast("dict[str, object]", stored)
+    address_value, token = fields.get("address"), fields.get("token")
+    if not isinstance(address_value, str) or not isinstance(token, str) or not token:
+        return None
+    return AgyEndpoint(address_value, token)
 
 
 def upsert_agent(
@@ -177,7 +190,7 @@ def end_agent(db: sqlite3.Connection, agent_address: str) -> None:
     db.execute("DELETE FROM agent_labels WHERE address=?", (agent_address,))
     db.execute(
         "UPDATE agents SET ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), "
-        "messaging_socket = NULL, messaging_token = NULL "
+        "messaging_socket = NULL "
         "WHERE address = ?",
         (agent_address,),
     )
