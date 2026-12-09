@@ -121,11 +121,16 @@ def host_session(db: sqlite3.Connection, kind: str, host: HostProcess) -> str | 
 
 
 def read_messaging_socket(db: sqlite3.Connection, agent_address: str) -> str | None:
-    """Read the native endpoint reported by the recipient's own hook."""
+    """Read the Claude inbox socket reported by the recipient's own hook.
+
+    Antigravity rows keep their language server endpoint, token included, in the same column;
+    this never returns it.
+    """
     row = cast(
         "tuple[str | None] | None",
         db.execute(
-            "SELECT messaging_socket FROM agents WHERE address = ? AND ended_at IS NULL",
+            "SELECT messaging_socket FROM agents "
+            "WHERE address = ? AND kind = 'claude' AND ended_at IS NULL",
             (agent_address,),
         ).fetchone(),
     )

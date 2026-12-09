@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -9,15 +10,10 @@ import shutil
 import socket
 import stat
 import subprocess
-import urllib.error
-import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict, cast
+from typing import NamedTuple, NotRequired, TypedDict
 
 from llm_bus.hosts.sessions import is_subagent
-
-if TYPE_CHECKING:
-    import http.client
 
 WAKE_TIMEOUT_SECONDS = 10
 SQLITE_MAX_MESSAGE_ID = 2**63 - 1
@@ -41,6 +37,7 @@ AGY_CSRF_HEADER = "x-codeium-csrf-token"
 AGY_DELIVERY = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"
 AGY_METHOD = "POST"
 MAX_PORT = 65535
+HTTP_SUCCESS = range(200, 300)
 WAKE_NOTICE = re.compile(
     r"llm-bus message #([1-9][0-9]{0,18}) from (\S+)\. "
     r"Read and handle it with `llm-bus inbox`\."
@@ -81,6 +78,10 @@ class AgyEndpoint(NamedTuple):
     address: str
     token: str
 
+    def __repr__(self) -> str:
+        # Tracebacks, logs and debuggers show the address only.
+        return f"AgyEndpoint(address={self.address!r}, token=<redacted>)"
+
 
 def agy_loopback(address: str) -> bool:
     """Accept only `host:port` on this machine, so the token never leaves it."""
@@ -92,6 +93,11 @@ def agy_loopback(address: str) -> bool:
         and port.isdigit()
         and 0 < int(port) <= MAX_PORT
     )
+
+
+def _header_safe(token: str) -> bool:
+    """A non-empty token of visible ASCII, so it cannot split or end the header."""
+    return bool(token) and token.isascii() and token.isprintable() and " " not in token
 
 
 class WakeResult(TypedDict):
@@ -200,45 +206,51 @@ def _wake_agy(session_id: str, notice: str, endpoint: AgyEndpoint | None) -> Wak
     """Queue the notice as a user message that Antigravity runs once the session is idle."""
     if endpoint is None:
         return {"status": "unsupported", "via": "none", "reason": AGY_WAKE_REASON}
-    if not agy_loopback(endpoint.address) or not endpoint.token:
+    token = endpoint.token
+    if not agy_loopback(endpoint.address) or not _header_safe(token):
         return {
             "status": WAKE_FAILED,
             "via": AGY_WAKE_VIA,
-            "reason": "Antigravity language server must be a loopback host:port",
+            "reason": "Antigravity language server must be a loopback host:port with a token",
         }
     body = {
         "cascadeId": session_id,
         "items": [{"text": notice}],
         "deliveryStrategy": AGY_DELIVERY,
     }
-    request = urllib.request.Request(
-        f"http://{endpoint.address}{AGY_SEND_PATH}",
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", AGY_CSRF_HEADER: endpoint.token},
-        method=AGY_METHOD,
+    return _post_agy(endpoint, json.dumps(body).encode("utf-8"))
+
+
+def _post_agy(endpoint: AgyEndpoint, body: bytes) -> WakeResult:
+    """POST straight to the loopback server: no proxy or redirect ever receives the token."""
+    host, _, port = endpoint.address.rpartition(":")
+    connection = http.client.HTTPConnection(
+        host.removeprefix("[").removesuffix("]"), int(port), timeout=WAKE_TIMEOUT_SECONDS
     )
-    return _post_agy(request)
-
-
-def _post_agy(request: urllib.request.Request) -> WakeResult:
-    # Environment proxies must never receive the session token.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        response = cast(
-            "http.client.HTTPResponse", opener.open(request, timeout=WAKE_TIMEOUT_SECONDS)
-        )
-        with response:
+        try:
+            connection.connect()
+        except TimeoutError:
+            return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": "wake request timed out"}
+        except OSError:
+            return {"status": WAKE_FAILED, "via": AGY_WAKE_VIA, "reason": AGY_UNREACHABLE_REASON}
+        try:
+            connection.request(
+                AGY_METHOD,
+                AGY_SEND_PATH,
+                body=body,
+                headers={"Content-Type": "application/json", AGY_CSRF_HEADER: endpoint.token},
+            )
+            response = connection.getresponse()
             _ = response.read()
-    except urllib.error.HTTPError as exc:
-        exc.close()
+        except TimeoutError:
+            return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": "wake request timed out"}
+        except (OSError, http.client.HTTPException):
+            return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": AGY_UNREACHABLE_REASON}
+    finally:
+        connection.close()
+    if response.status not in HTTP_SUCCESS:
         return {"status": WAKE_FAILED, "via": AGY_WAKE_VIA, "reason": AGY_REJECTED_REASON}
-    except TimeoutError:
-        return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": "wake request timed out"}
-    except urllib.error.URLError as exc:
-        status = "unknown" if isinstance(exc.reason, TimeoutError) else WAKE_FAILED
-        return {"status": status, "via": AGY_WAKE_VIA, "reason": AGY_UNREACHABLE_REASON}
-    except OSError:
-        return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": AGY_UNREACHABLE_REASON}
     return {"status": "requested", "via": AGY_WAKE_VIA}
 
 

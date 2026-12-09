@@ -194,9 +194,9 @@ gives the server address and CSRF token (`ANTIGRAVITY_LS_ADDRESS`,
 `ANTIGRAVITY_CSRF_TOKEN`) to its shell tools only, not to hooks. Any `llm-bus`
 command the agent runs from its own shell, such as the session-start `list`,
 records them for that conversation. Only loopback `host:port` addresses are
-accepted, environment proxies are bypassed, and the token stays in the private
-bus database: it is never printed or sent to a relay. The endpoint is kept in
-the existing `messaging_socket` column, so upgrading or rolling back needs no
+accepted, environment proxies and redirects are never used, and the token stays
+in the private bus database: it is never printed or sent to a relay. The
+endpoint is kept in the existing `messaging_socket` column, so upgrading or rolling back needs no
 mailbox migration; an older release's hook may clear it, and wakes then return
 `unsupported` until the session runs a bus command again. It is cleared when the
 session ends or a hook reports a different `agy` process, so a resumed

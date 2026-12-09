@@ -1,5 +1,6 @@
 """adapters."""
 
+import http.client
 import json
 import os
 import shutil
@@ -233,18 +234,28 @@ def test_agy_wake_reports_rejected_and_unreachable_server_as_failed() -> None:
 
 
 @pytest.mark.parametrize(
-    "address",
-    ["example.com:80", "10.0.0.1:5000", "localhost", "localhost:0", "localhost:99999", "@h:1"],
+    ("address", "token"),
+    [
+        ("example.com:80", "token"),
+        ("10.0.0.1:5000", "token"),
+        ("localhost", "token"),
+        ("localhost:0", "token"),
+        ("localhost:99999", "token"),
+        ("@h:1", "token"),
+        ("localhost:5387", ""),
+        ("localhost:5387", "a\r\nX-Injected: 1"),
+        ("localhost:5387", "a b"),
+    ],
 )
 def test_agy_wake_sends_token_only_to_loopback(
-    monkeypatch: pytest.MonkeyPatch, address: str
+    monkeypatch: pytest.MonkeyPatch, address: str, token: str
 ) -> None:
     def forbid_network(*_args: object, **_kwargs: object) -> None:
         pytest.fail("A non-loopback endpoint must never receive the token")
 
-    monkeypatch.setattr("urllib.request.OpenerDirector.open", forbid_network)
+    monkeypatch.setattr("http.client.HTTPConnection.connect", forbid_network)
     result = llm_bus.wake.adapters.wake(
-        "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint(address, "token")
+        "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint(address, token)
     )
     assert result["status"] == "failed"
 
@@ -260,3 +271,36 @@ def test_agy_wake_bypasses_environment_proxy(monkeypatch: pytest.MonkeyPatch) ->
         )
     assert result["status"] == "requested"
     assert len(server.requests) == 1
+
+
+def test_agy_wake_never_follows_a_redirect_with_the_token() -> None:
+    with fake_agy_server() as elsewhere:
+        target = f"http://{elsewhere.address}/collect"
+        with fake_agy_server(status=302, location=target) as server:
+            result = llm_bus.wake.adapters.wake(
+                "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint(server.address, "t")
+            )
+    assert result["status"] == "failed"
+    assert len(server.requests) == 1
+    assert elsewhere.requests == []
+
+
+def test_agy_endpoint_repr_hides_the_token() -> None:
+    endpoint = AgyEndpoint("127.0.0.1:5387", "session-token")
+    assert "session-token" not in repr(endpoint)
+    assert "session-token" not in str(endpoint)
+
+
+def test_agy_wake_connects_to_bracketed_ipv6_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    targets: list[tuple[str, int]] = []
+
+    def refuse(connection: http.client.HTTPConnection) -> None:
+        targets.append((connection.host, connection.port))
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr("http.client.HTTPConnection.connect", refuse)
+    result = llm_bus.wake.adapters.wake(
+        "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint("[::1]:5387", "t")
+    )
+    assert targets == [("::1", 5387)]
+    assert result["status"] == "failed"

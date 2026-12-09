@@ -226,6 +226,8 @@ def test_agy_endpoint_needs_no_schema_change_and_ignores_malformed_rows(tmp_path
     store = Store(tmp_path / "bus.sqlite3")
     store.register("agy", CONVERSATION, str(tmp_path), agy_endpoint=AgyEndpoint("[::1]:1", TOKEN))
     assert store.agy_endpoint(ADDRESS) == AgyEndpoint("[::1]:1", TOKEN)
+    # Readers of the Claude socket in this column never see the Antigravity token.
+    assert store.messaging_socket(ADDRESS) is None
     with closing(sqlite3.connect(store.path)) as db:
         assert db.execute("PRAGMA user_version").fetchone() == (SCHEMA_VERSION,)
         for stored in ("not json", "[]", '{"address": "[::1]:1"}', '{"address": 1, "token": "t"}'):
