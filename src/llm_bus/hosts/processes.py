@@ -21,6 +21,9 @@ GEMINI = "gemini"
 SCRIPT_RUNTIMES = frozenset({"node", "nodejs"})
 GEMINI_SCRIPTS = frozenset({"gemini", "gemini.js"})
 GEMINI_PACKAGE = "/@google/gemini-cli/"
+# The Homebrew `agy` command is a wrapper that execs a binary named `antigravity`. The
+# lowercase name excludes the Antigravity desktop app, whose executable is `Antigravity`.
+EXECUTABLE_KINDS = {"antigravity": "agy"}
 
 
 class HostProcess(NamedTuple):
@@ -114,7 +117,8 @@ def _ancestors() -> list[tuple[str, HostProcess]] | None:
         ):
             continue
         started = " ".join(fields[ID_FIELDS:-1])
-        table[int(fields[0])] = (int(fields[1]), started, Path(fields[-1]).name)
+        name = Path(fields[-1]).name
+        table[int(fields[0])] = (int(fields[1]), started, EXECUTABLE_KINDS.get(name, name))
     ancestors: list[tuple[str, HostProcess]] = []
     pid = os.getppid()
     if pid not in table:

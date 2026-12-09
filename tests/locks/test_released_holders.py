@@ -12,7 +12,13 @@ import pytest
 from llm_bus import main
 from llm_bus.errors import BusError
 from llm_bus.hosts import processes
-from llm_bus.hosts.processes import HostProcess, exited, host_process, under_agent_host
+from llm_bus.hosts.processes import (
+    HostProcess,
+    exited,
+    host_process,
+    nearest_host,
+    under_agent_host,
+)
 from llm_bus.locks.models import Request
 from llm_bus.locks.service import Locks
 from llm_bus.mailbox.store import Store
@@ -169,6 +175,28 @@ def test_host_process_walks_to_the_nearest_host_ancestor(monkeypatch: pytest.Mon
     assert host_process("claude") is None
     _ps(monkeypatch, None)
     assert host_process("codex") is None
+
+
+def test_homebrew_antigravity_binary_is_the_agy_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Homebrew's `agy` wrapper execs `antigravity`; an outer Claude must not win.
+    monkeypatch.setattr("os.getppid", _pid(30))
+    _ps(
+        monkeypatch,
+        "   30    20 Thu Nov 12 01:00:03 2026     /bin/zsh\n"
+        "   20    10 Thu Nov 12 01:00:02 2026     "
+        "/opt/homebrew/Caskroom/antigravity-cli/1.5.25,1/antigravity\n"
+        "   10     1 Thu Nov 12 01:00:01 2026     /Users/me/.local/bin/claude\n",
+    )
+    assert host_process("agy") == HostProcess(20, "Thu Nov 12 01:00:02 2026")
+    assert nearest_host() == ("agy", HostProcess(20, "Thu Nov 12 01:00:02 2026"))
+    # The desktop app's `Antigravity` executable is not the CLI host.
+    _ps(
+        monkeypatch,
+        "   30    20 Thu Nov 12 01:00:03 2026     /bin/zsh\n"
+        "   20     1 Thu Nov 12 01:00:02 2026     "
+        "/Applications/Antigravity.app/Contents/MacOS/Antigravity\n",
+    )
+    assert host_process("agy") is None
 
 
 def test_exited_compares_start_times_and_distrusts_a_partial_table(
