@@ -12,6 +12,10 @@ from typing import cast
 import pytest
 
 import llm_bus.wake.adapters
+from llm_bus.wake.adapters import AgyEndpoint
+from tests.support import fake_agy_server
+
+AGY_NOTICE = "llm-bus message #7 from codex:source. Read and handle it with `llm-bus inbox`."
 
 
 @pytest.mark.parametrize("recipient", ["claude:target", "gemini:target", "agy:target"])
@@ -192,3 +196,67 @@ def test_missing_host_and_timeout_report_wake_state(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(llm_bus.wake.adapters, "_run", timeout)
     assert llm_bus.wake.adapters.wake("codex:one", 1, "codex:source")["status"] == "unknown"
+
+
+def test_agy_wake_queues_notice_for_exact_conversation_when_idle() -> None:
+    with fake_agy_server() as server:
+        endpoint = AgyEndpoint(server.address, "session-token")
+        assert llm_bus.wake.adapters.wake(
+            "agy:conversation", 7, "codex:source", agy_endpoint=endpoint
+        ) == {"status": "requested", "via": "Antigravity language server"}
+    (request,) = server.requests
+    assert request.path == "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"
+    assert request.token == "session-token"  # noqa: S105 - test value
+    assert request.body == {
+        "cascadeId": "conversation",
+        "items": [{"text": AGY_NOTICE}],
+        "deliveryStrategy": "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+    }
+
+
+def test_agy_wake_reports_rejected_and_unreachable_server_as_failed() -> None:
+    with fake_agy_server(status=401) as server:
+        result = llm_bus.wake.adapters.wake(
+            "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint(server.address, "old")
+        )
+    assert result["status"] == "failed"
+    assert "old" not in result.get("reason", "")
+    # The server has shut down: nothing listens at its address any more.
+    result = llm_bus.wake.adapters.wake(
+        "agy:conversation", 8, "codex:source", agy_endpoint=AgyEndpoint(server.address, "old")
+    )
+    assert result == {
+        "status": "failed",
+        "via": "Antigravity language server",
+        "reason": "Antigravity language server could not be reached; message remains pending",
+    }
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["example.com:80", "10.0.0.1:5000", "localhost", "localhost:0", "localhost:99999", "@h:1"],
+)
+def test_agy_wake_sends_token_only_to_loopback(
+    monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    def forbid_network(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A non-loopback endpoint must never receive the token")
+
+    monkeypatch.setattr("urllib.request.OpenerDirector.open", forbid_network)
+    result = llm_bus.wake.adapters.wake(
+        "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint(address, "token")
+    )
+    assert result["status"] == "failed"
+
+
+def test_agy_wake_bypasses_environment_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    with fake_agy_server() as server:
+        result = llm_bus.wake.adapters.wake(
+            "agy:conversation", 7, "codex:source", agy_endpoint=AgyEndpoint(server.address, "t")
+        )
+    assert result["status"] == "requested"
+    assert len(server.requests) == 1

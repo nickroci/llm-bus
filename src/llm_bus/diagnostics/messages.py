@@ -19,6 +19,7 @@ WAKE_STATUSES = frozenset({"requested", "coalesced", "failed", "unknown", "unsup
 WAKE_ADAPTERS = {
     "codex queue": "codex_queue",
     "Claude inbox socket": "claude_inbox_socket",
+    "Antigravity language server": "agy_language_server",
     "host wake": "host_wake",
     "wake coordinator": "wake_coordinator",
     "none": "none",

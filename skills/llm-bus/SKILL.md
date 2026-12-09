@@ -318,9 +318,11 @@ exact sender/recipient match with scope, paging, and limit filters.
 For local wake problems, check `wake.via` and `wake.reason`. Codex wake needs
 `codex` on `PATH` and reachable session. Claude wake needs registered
 native inbox socket and inbound permission; `requested` can still mean host
-holds frame for approval. No auto-loosening inbound permissions. Gemini and
-Antigravity report pending messages on the recipient's next turn and return
-`unsupported` for automatic wake.
+holds frame for approval. No auto-loosening inbound permissions. Antigravity
+wake needs the recipient to have run any `llm-bus` command from its own shell
+since its `agy` process started; until then it returns `unsupported`. Gemini
+reports pending messages on the recipient's next turn and returns `unsupported`
+for automatic wake.
 
 Use `llm-bus --help` and subcommand `--help` to resolve syntax differences.
 For explicit install or config request, consult upstream

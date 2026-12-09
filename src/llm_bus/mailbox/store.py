@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
     from llm_bus.coordination.models import Approval, Direction
     from llm_bus.hosts.processes import HostProcess
+    from llm_bus.wake.adapters import AgyEndpoint
 
 
 class Store:  # pylint: disable=too-many-public-methods
@@ -61,6 +62,7 @@ class Store:  # pylint: disable=too-many-public-methods
         messaging_socket: str | None = None,
         label: str | None = None,
         host: HostProcess | None = None,
+        agy_endpoint: AgyEndpoint | None = None,
     ) -> str:
         """Upsert session address without deleting its pending messages."""
         # pylint: disable=too-many-arguments
@@ -74,6 +76,7 @@ class Store:  # pylint: disable=too-many-public-methods
                 messaging_socket=messaging_socket,
                 label=label,
                 host=host,
+                agy_endpoint=agy_endpoint,
             )
 
     def resolve_label(self, label: str, project: str) -> str:
@@ -92,6 +95,11 @@ class Store:  # pylint: disable=too-many-public-methods
         """Read the native endpoint reported by the recipient's own hook."""
         with closing(self._connect()) as db:
             return agents.read_messaging_socket(db, agent_address)
+
+    def agy_endpoint(self, agent_address: str) -> AgyEndpoint | None:
+        """Read the language server an Antigravity session reported from its own shell."""
+        with closing(self._connect()) as db:
+            return agents.read_agy_endpoint(db, agent_address)
 
     def end_session(self, kind: str, session_id: str) -> None:
         """Mark a registered session closed without consuming its pending messages."""

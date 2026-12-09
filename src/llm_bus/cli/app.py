@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, cast
 import llm_bus.collab.cli
 import llm_bus.coordination.cli
 from llm_bus.cli.commands import human_command, owner_force_release, registered_command, send
-from llm_bus.cli.hooks import claude_socket, hook
+from llm_bus.cli.hooks import AGY_CONVERSATION_ENV, agy_endpoint, claude_socket, hook
 from llm_bus.cli.installation import configure_host_hooks
 from llm_bus.cli.output import serialize
 from llm_bus.cli.parser import build_parser
@@ -46,7 +46,6 @@ CODEX_SESSION_ENV = "CODEX_SESSION_ID"
 GEMINI_CLI_ENV = "GEMINI_CLI"
 # Antigravity puts the conversation ID its hooks receive as conversationId in its shell tools.
 AGY = "agy"
-AGY_CONVERSATION_ENV = "ANTIGRAVITY_CONVERSATION_ID"
 GEMINI_UNREGISTERED = (
     "This Gemini session is not registered; run `llm-bus install`, restart Gemini CLI, then retry"
 )
@@ -210,6 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0912 - com
                     project,
                     messaging_socket=claude_socket(kind),
                     host=host_process(kind),
+                    agy_endpoint=agy_endpoint(kind, session_id),
                 )
             if command == "coordination" and args["action"] == "approve":
                 result = approvals.approve(store, args, SenderContext(kind, session_id, project))
@@ -225,6 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:  # noqa: C901, PLR0912 - com
                 messaging_socket=claude_socket(kind),
                 label=cast("str | None", args.get("label")) if command == "whoami" else None,
                 host=host_process(kind),
+                agy_endpoint=agy_endpoint(kind, session_id),
             )
             result = registered_command(store, command, args, agent_address, project)
         print(serialize(result, str(command), str(args["format"])))

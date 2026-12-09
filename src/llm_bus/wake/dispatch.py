@@ -36,6 +36,9 @@ def _capability(store: Store, recipient: str) -> str:
         return store.messaging_socket(recipient) or "no socket"
     if recipient.startswith("codex:"):
         return shutil.which("codex") or "no binary"
+    if recipient.startswith("agy:"):
+        endpoint = store.agy_endpoint(recipient)
+        return endpoint.address if endpoint is not None else "no language server"
     return "no native wake"
 
 
@@ -133,6 +136,8 @@ def _native(store: Store, recipient: str, members: list[tuple[int, str]]) -> Wak
         key, sender = members[0]
         if recipient.startswith("claude:"):
             return wake(recipient, key, sender, claude_socket=socket)
+        if recipient.startswith("agy:"):
+            return wake(recipient, key, sender, agy_endpoint=store.agy_endpoint(recipient))
         return wake(recipient, key, sender)
     except Exception as error:  # pylint: disable=broad-exception-caught
         return {

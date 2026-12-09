@@ -9,10 +9,15 @@ import shutil
 import socket
 import stat
 import subprocess
+import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import TYPE_CHECKING, NamedTuple, NotRequired, TypedDict, cast
 
 from llm_bus.hosts.sessions import is_subagent
+
+if TYPE_CHECKING:
+    import http.client
 
 WAKE_TIMEOUT_SECONDS = 10
 SQLITE_MAX_MESSAGE_ID = 2**63 - 1
@@ -23,6 +28,19 @@ CLAUDE_WAKE_REASON = (
 CLAUDE_WAKE_VIA = "Claude inbox socket"
 CLAUDE_SOCKET_FAILURE_REASON = "Claude inbox socket could not be reached; message remains pending"
 HOOK_WAKE_REASON = "Pending messages are reported by the next turn hook"
+AGY_WAKE_VIA = "Antigravity language server"
+AGY_WAKE_REASON = (
+    "Antigravity session has not reported its language server; pending messages are reported "
+    "by the next turn hook"
+)
+AGY_UNREACHABLE_REASON = "Antigravity language server could not be reached; message remains pending"
+AGY_REJECTED_REASON = "Antigravity language server rejected the wake; message remains pending"
+AGY_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
+AGY_SEND_PATH = "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"
+AGY_CSRF_HEADER = "x-codeium-csrf-token"
+AGY_DELIVERY = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"
+AGY_METHOD = "POST"
+MAX_PORT = 65535
 WAKE_NOTICE = re.compile(
     r"llm-bus message #([1-9][0-9]{0,18}) from (\S+)\. "
     r"Read and handle it with `llm-bus inbox`\."
@@ -50,6 +68,29 @@ def contains_wake_notice(prompt: object) -> bool:
     """
     return isinstance(prompt, str) and any(
         int(match[1]) <= SQLITE_MAX_MESSAGE_ID for match in WAKE_NOTICE.finditer(prompt)
+    )
+
+
+class AgyEndpoint(NamedTuple):
+    """An Antigravity session's own language server, reported from its own shell tool.
+
+    The CSRF token lets its holder start turns in that session: it stays in the private bus
+    database and is never printed.
+    """
+
+    address: str
+    token: str
+
+
+def agy_loopback(address: str) -> bool:
+    """Accept only `host:port` on this machine, so the token never leaves it."""
+    host, separator, port = address.rpartition(":")
+    return (
+        bool(separator)
+        and host in AGY_LOOPBACK_HOSTS
+        and port.isascii()
+        and port.isdigit()
+        and 0 < int(port) <= MAX_PORT
     )
 
 
@@ -155,8 +196,59 @@ def _wake_claude(session_id: str, notice: str, socket_path: str | None) -> WakeR
     return {"status": "requested", "via": CLAUDE_WAKE_VIA}
 
 
+def _wake_agy(session_id: str, notice: str, endpoint: AgyEndpoint | None) -> WakeResult:
+    """Queue the notice as a user message that Antigravity runs once the session is idle."""
+    if endpoint is None:
+        return {"status": "unsupported", "via": "none", "reason": AGY_WAKE_REASON}
+    if not agy_loopback(endpoint.address) or not endpoint.token:
+        return {
+            "status": WAKE_FAILED,
+            "via": AGY_WAKE_VIA,
+            "reason": "Antigravity language server must be a loopback host:port",
+        }
+    body = {
+        "cascadeId": session_id,
+        "items": [{"text": notice}],
+        "deliveryStrategy": AGY_DELIVERY,
+    }
+    request = urllib.request.Request(
+        f"http://{endpoint.address}{AGY_SEND_PATH}",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", AGY_CSRF_HEADER: endpoint.token},
+        method=AGY_METHOD,
+    )
+    return _post_agy(request)
+
+
+def _post_agy(request: urllib.request.Request) -> WakeResult:
+    # Environment proxies must never receive the session token.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        response = cast(
+            "http.client.HTTPResponse", opener.open(request, timeout=WAKE_TIMEOUT_SECONDS)
+        )
+        with response:
+            _ = response.read()
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return {"status": WAKE_FAILED, "via": AGY_WAKE_VIA, "reason": AGY_REJECTED_REASON}
+    except TimeoutError:
+        return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": "wake request timed out"}
+    except urllib.error.URLError as exc:
+        status = "unknown" if isinstance(exc.reason, TimeoutError) else WAKE_FAILED
+        return {"status": status, "via": AGY_WAKE_VIA, "reason": AGY_UNREACHABLE_REASON}
+    except OSError:
+        return {"status": "unknown", "via": AGY_WAKE_VIA, "reason": AGY_UNREACHABLE_REASON}
+    return {"status": "requested", "via": AGY_WAKE_VIA}
+
+
 def wake(
-    recipient: str, message_id: int, sender: str, *, claude_socket: str | None = None
+    recipient: str,
+    message_id: int,
+    sender: str,
+    *,
+    claude_socket: str | None = None,
+    agy_endpoint: AgyEndpoint | None = None,
 ) -> WakeResult:
     """Request a host turn without risking the already-committed bus message."""
     if is_subagent(recipient):
@@ -171,6 +263,7 @@ def wake(
         return _wake_codex(session_id, notice)
     if kind == "claude":
         return _wake_claude(session_id, notice, claude_socket)
-    if kind in {"gemini", "agy"}:
-        return {"status": "unsupported", "via": "none", "reason": HOOK_WAKE_REASON}
-    return {"status": "unsupported", "via": "none", "reason": "Unknown recipient kind"}
+    if kind == "agy":
+        return _wake_agy(session_id, notice, agy_endpoint)
+    reason = HOOK_WAKE_REASON if kind == "gemini" else "Unknown recipient kind"
+    return {"status": "unsupported", "via": "none", "reason": reason}
