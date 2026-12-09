@@ -25,12 +25,21 @@ CLAUDE_WAKE_VIA = "Claude inbox socket"
 CLAUDE_SOCKET_FAILURE_REASON = "Claude inbox socket could not be reached; message remains pending"
 HOOK_WAKE_REASON = "Pending messages are reported by the next turn hook"
 AGY_WAKE_VIA = "Antigravity language server"
-AGY_WAKE_REASON = (
-    "Antigravity session has not reported its language server; pending messages are reported "
-    "by the next turn hook"
+AGY_ENDPOINT_REMEDY = (
+    "; to enable wakes, have that session run any llm-bus command, such as `llm-bus inbox`, "
+    "from its own shell tool"
 )
-AGY_UNREACHABLE_REASON = "Antigravity language server could not be reached; message remains pending"
-AGY_REJECTED_REASON = "Antigravity language server rejected the wake; message remains pending"
+AGY_WAKE_REASON = (
+    "Antigravity session has no usable language server on record; pending messages are "
+    "reported by the next turn hook" + AGY_ENDPOINT_REMEDY
+)
+AGY_UNREACHABLE_REASON = (
+    "Antigravity language server could not be reached; message remains pending"
+    + AGY_ENDPOINT_REMEDY
+)
+AGY_REJECTED_REASON = (
+    "Antigravity language server rejected the wake; message remains pending" + AGY_ENDPOINT_REMEDY
+)
 AGY_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]"})
 AGY_SEND_PATH = "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage"
 AGY_CSRF_HEADER = "x-codeium-csrf-token"

@@ -229,8 +229,19 @@ def test_agy_wake_reports_rejected_and_unreachable_server_as_failed() -> None:
     assert result == {
         "status": "failed",
         "via": "Antigravity language server",
-        "reason": "Antigravity language server could not be reached; message remains pending",
+        "reason": llm_bus.wake.adapters.AGY_UNREACHABLE_REASON,
     }
+    assert result.get("reason", "").startswith(
+        "Antigravity language server could not be reached; message remains pending; "
+    )
+    assert "`llm-bus inbox`" in result.get("reason", "")
+
+
+def test_agy_wake_without_endpoint_says_how_to_recover() -> None:
+    result = llm_bus.wake.adapters.wake("agy:conversation", 9, "codex:source", agy_endpoint=None)
+    assert result["status"] == "unsupported"
+    assert "no usable language server" in result.get("reason", "")
+    assert "from its own shell tool" in result.get("reason", "")
 
 
 @pytest.mark.parametrize(
