@@ -243,6 +243,23 @@ def test_agy_endpoint_needs_no_schema_change_and_ignores_malformed_rows(tmp_path
     assert store.agy_endpoint(ADDRESS) is None
 
 
+def test_agy_hook_marks_wake_for_acknowledged_message_as_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The idle-queued wake can start a turn after the agent already handled the message.
+    path, project = _registered(tmp_path, monkeypatch)
+    _agy_hook(monkeypatch, "SessionStart", project)
+    capsys.readouterr()
+    store = Store(path)
+    sent = store.send(SenderContext("claude", "peer", str(project)), ADDRESS, "body")
+    store.acknowledge(ADDRESS, [sent["id"]])
+    notice = (
+        f"llm-bus message #{sent['id']} from claude:peer. Read and handle it with `llm-bus inbox`."
+    )
+    _agy_hook(monkeypatch, "PreInvocation", project, invocationNum=0, lastUserInput=notice)
+    assert "No action is needed" in _injected(capsys.readouterr().out)
+
+
 def test_agy_endpoint_requires_own_loopback_conversation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTIGRAVITY_CONVERSATION_ID", CONVERSATION)
     monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:5387")

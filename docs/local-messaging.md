@@ -202,7 +202,9 @@ mailbox migration; an older release's hook may clear it, and wakes then return
 session ends or a hook reports a different `agy` process, so a resumed
 conversation returns `unsupported` until it runs a bus command again. An
 unreachable server or rejected token returns `failed`; the message stays
-pending for the next turn hook. The call is undocumented and may change.
+pending for the next turn hook. As with Codex, a wake that starts a turn after
+the agent already acknowledged its message is reported as needing no action.
+The call is undocumented and may change.
 
 Gemini CLI reports pending messages on the recipient's next turn. Sends store
 the message and return `wake.status: unsupported`. This also applies inside

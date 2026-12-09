@@ -140,8 +140,10 @@ def hook(store: Store, kind: str) -> None:
         )
         record_turn(store, agent_address, owner_started=owner_started)
     count = store.pending_count(agent_address, limit=HOOK_COUNT_LIMIT)
+    # Codex and Antigravity queue a wake until the session is idle, so the turn it starts can
+    # come after the agent already handled the message.
     if (
-        kind == "codex"
+        kind in {"codex", AGY}
         and event == "UserPromptSubmit"
         and count == 0
         and _acknowledged_wake(store, agent_address, prompt)
